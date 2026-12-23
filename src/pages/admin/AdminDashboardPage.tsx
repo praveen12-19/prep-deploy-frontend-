@@ -172,12 +172,19 @@ export function AdminDashboardPage() {
               </CardHeader>
               <CardContent className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.readinessDistribution} margin={{ top: 8, right: 8, left: -20, bottom: 8 }}>
+                  <BarChart data={data.readinessDistribution} margin={{ top: 8, right: 8, left: -20, bottom: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#475569' }} />
+                    <XAxis
+                      dataKey="label"
+                      interval={0}
+                      angle={-15}
+                      textAnchor="end"
+                      height={48}
+                      tick={{ fontSize: 10, fill: '#475569' }}
+                    />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
                     <Tooltip />
-                    <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    <Bar dataKey="count" radius={[6, 6, 0, 0]} isAnimationActive={false}>
                       {data.readinessDistribution.map((entry, idx) => (
                         <Cell key={entry.label} fill={BAR_COLORS[idx % BAR_COLORS.length]} />
                       ))}

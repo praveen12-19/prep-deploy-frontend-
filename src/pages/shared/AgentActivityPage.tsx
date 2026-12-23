@@ -68,7 +68,7 @@ export function AgentActivityPage() {
   return (
     <PortalLayout
       title="Live Agent Activity Monitor"
-      subtitle="Real persisted application-level agent orchestration events from PostgreSQL"
+      subtitle="Real persisted application-level agent orchestration events"
       actions={
         <div className="flex items-center gap-2">
           <Button

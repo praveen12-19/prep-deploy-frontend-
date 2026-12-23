@@ -8,13 +8,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useToast } from '@/contexts/ToastContext';
 import { adminApi } from '@/services/portalApi';
 import { normalizeApiError } from '@/lib/apiError';
-import type { ClientAccount, DifficultyLevel, TechnologyItem } from '@/types/portal';
+import type { ClientAccount, DifficultyLevel } from '@/types/portal';
 
-const EMPTY_TECHS: TechnologyItem[] = [
-  { name: 'Java', weightage: 30 },
-  { name: 'Spring Boot', weightage: 30 },
-  { name: 'SQL', weightage: 20 },
-  { name: 'Microservices', weightage: 20 },
+interface TechnologyFormItem {
+  name: string;
+  weightage: string;
+}
+
+const EMPTY_TECHS: TechnologyFormItem[] = [
+  { name: 'Java', weightage: '30' },
+  { name: 'Spring Boot', weightage: '30' },
+  { name: 'SQL', weightage: '20' },
+  { name: 'Microservices', weightage: '20' },
 ];
 
 export function ClientAccountsPage() {
@@ -27,8 +32,8 @@ export function ClientAccountsPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('MEDIUM');
-  const [passingScore, setPassingScore] = useState(75);
-  const [technologies, setTechnologies] = useState<TechnologyItem[]>(EMPTY_TECHS);
+  const [passingScore, setPassingScore] = useState('75');
+  const [technologies, setTechnologies] = useState<TechnologyFormItem[]>(EMPTY_TECHS);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -55,7 +60,7 @@ export function ClientAccountsPage() {
     setName('');
     setDescription('');
     setDifficulty('MEDIUM');
-    setPassingScore(75);
+    setPassingScore('75');
     setTechnologies(EMPTY_TECHS.map((t) => ({ ...t })));
     setFormError(null);
     setShowForm(true);
@@ -66,20 +71,22 @@ export function ClientAccountsPage() {
     setName(acc.name);
     setDescription(acc.description);
     setDifficulty(acc.difficulty);
-    setPassingScore(acc.passingScore);
-    setTechnologies(acc.technologies.map((t) => ({ ...t })));
+    setPassingScore(String(acc.passingScore));
+    setTechnologies(acc.technologies.map((t) => ({ name: t.name, weightage: String(t.weightage) })));
     setFormError(null);
     setShowForm(true);
   };
 
-  const updateTech = (index: number, field: keyof TechnologyItem, value: string | number) => {
+  const updateTech = (index: number, field: keyof TechnologyFormItem, value: string) => {
+    const cleaned =
+      field === 'weightage' ? value.replace(/^0+(?=\d)/, '') : value;
     setTechnologies((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
+      prev.map((item, i) => (i === index ? { ...item, [field]: cleaned } : item)),
     );
   };
 
   const addTech = () => {
-    setTechnologies((prev) => [...prev, { name: '', weightage: 10 }]);
+    setTechnologies((prev) => [...prev, { name: '', weightage: '' }]);
   };
 
   const removeTech = (index: number) => {
@@ -98,6 +105,15 @@ export function ClientAccountsPage() {
       setFormError('Please provide a valid name for every technology.');
       return;
     }
+    const parsedPassing = Number(passingScore);
+    if (!passingScore.trim() || Number.isNaN(parsedPassing) || parsedPassing < 1 || parsedPassing > 100) {
+      setFormError('Passing score must be between 1 and 100.');
+      return;
+    }
+    if (technologies.some((t) => !t.weightage.trim() || Number(t.weightage) < 1 || Number(t.weightage) > 100)) {
+      setFormError('Each technology weightage must be between 1 and 100%.');
+      return;
+    }
     if (Math.abs(totalWeightage - 100) > 0.01) {
       setFormError(`Total technology weightage must equal 100% (currently ${totalWeightage}%).`);
       return;
@@ -109,7 +125,7 @@ export function ClientAccountsPage() {
         name: name.trim(),
         description: description.trim(),
         difficulty,
-        passingScore: Number(passingScore),
+        passingScore: parsedPassing,
         technologies: technologies.map((t) => ({
           name: t.name.trim(),
           weightage: Number(t.weightage),
@@ -203,7 +219,8 @@ export function ClientAccountsPage() {
                         min={1}
                         max={100}
                         value={passingScore}
-                        onChange={(e) => setPassingScore(Number(e.target.value))}
+                        onChange={(e) => setPassingScore(e.target.value.replace(/^0+(?=\d)/, ''))}
+                        placeholder="75"
                         className="h-10 w-full rounded-lg border border-input bg-white px-3 text-sm"
                         required
                       />
@@ -255,7 +272,8 @@ export function ClientAccountsPage() {
                         min={1}
                         max={100}
                         value={tech.weightage}
-                        onChange={(e) => updateTech(idx, 'weightage', Number(e.target.value))}
+                        onChange={(e) => updateTech(idx, 'weightage', e.target.value)}
+                        placeholder="e.g. 80"
                         className="h-9 w-24 rounded-lg border border-input bg-white px-3 text-sm"
                       />
                       <span className="text-xs text-muted-foreground">%</span>

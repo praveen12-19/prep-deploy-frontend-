@@ -173,6 +173,7 @@ export function MockInterviewPage() {
                       aria-label="Your interview answer"
                       rows={3}
                       value={answer}
+                      disabled={working}
                       onChange={(e) => setAnswer(e.target.value)}
                       placeholder="Write a clear, structured technical answer with examples..."
                       className="w-full rounded-xl border border-input bg-white p-3 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"

@@ -222,10 +222,10 @@ export function SkillAnalysisPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="tech" tick={{ fontSize: 12 }} />
+                      <XAxis dataKey="tech" interval={0} tick={{ fontSize: 11 }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                       <Tooltip />
-                      <Bar dataKey="score" fill="#0D9488" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="score" fill="#0D9488" radius={[6, 6, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </CardContent>

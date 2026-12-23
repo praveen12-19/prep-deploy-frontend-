@@ -186,7 +186,7 @@ export function ReadinessReportPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={techChartData} margin={{ top: 10, right: 12, left: -12, bottom: 8 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="tech" tick={{ fontSize: 12, fill: '#334155' }} />
+                      <XAxis dataKey="tech" interval={0} tick={{ fontSize: 11, fill: '#334155' }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
                       <Tooltip />
                       {report.clientAccount && (
@@ -197,7 +197,7 @@ export function ReadinessReportPage() {
                           label={{ value: 'Cutoff', fill: '#DC2626', fontSize: 11 }}
                         />
                       )}
-                      <Bar dataKey="score" fill="#2563EB" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="score" fill="#2563EB" radius={[6, 6, 0, 0]} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -234,7 +234,7 @@ export function ReadinessReportPage() {
                       {report.clientAccount && (
                         <ReferenceLine y={report.clientAccount.passingScore} stroke="#DC2626" strokeDasharray="4 4" />
                       )}
-                      <Line type="monotone" dataKey="score" stroke="#0D9488" strokeWidth={3} dot={{ r: 5 }} />
+                      <Line type="monotone" dataKey="score" stroke="#0D9488" strokeWidth={3} dot={{ r: 5 }} isAnimationActive={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 )}
