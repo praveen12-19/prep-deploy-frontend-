@@ -42,26 +42,26 @@ export function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
-      {/* Left Enterprise Brand Panel */}
-      <section className="flex flex-col justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-8 text-white lg:col-span-6 lg:p-12">
-        <div className="mx-auto w-full max-w-lg space-y-8">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-slate-50 lg:grid lg:grid-cols-12">
+      {/* Enterprise Brand Panel (compact header on mobile, full split panel on desktop) */}
+      <section className="flex flex-col justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 px-5 py-6 text-white sm:px-8 sm:py-8 lg:col-span-6 lg:p-12">
+        <div className="mx-auto w-full max-w-lg space-y-3 sm:space-y-5 lg:space-y-8">
           <div className="flex items-center gap-3">
-            <BrandMark className="h-10 w-10 shrink-0" />
-            <p className="text-lg font-bold tracking-tight">Prep &amp; Deploy</p>
+            <BrandMark className="h-9 w-9 shrink-0 lg:h-10 lg:w-10" />
+            <p className="text-base font-bold tracking-tight sm:text-lg">Prep &amp; Deploy</p>
           </div>
 
-          <div className="space-y-4">
-            <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+          <div className="space-y-2 lg:space-y-4">
+            <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-3xl lg:text-4xl">
               Prepare Smarter. Deploy Confidently.
             </h1>
-            <p className="text-sm leading-relaxed text-slate-200 sm:text-base">
+            <p className="hidden text-sm leading-relaxed text-slate-200 sm:block lg:text-base">
               Prepare for client account requirements with skill profiling, personalized learning,
               mock interviews, adaptive assessments, and readiness tracking.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="hidden grid-cols-2 gap-3 lg:grid">
             <div className="rounded-xl border border-white/10 bg-white/5 p-4">
               <Activity className="mb-2 h-5 w-5 text-teal-300" />
               <p className="text-sm font-semibold">8 Specialized Agents</p>
@@ -80,17 +80,17 @@ export function LoginPage() {
         </div>
       </section>
 
-      {/* Right Sign-in Form */}
-      <section className="flex items-center justify-center bg-slate-50 p-6 lg:col-span-6 lg:p-12">
-        <div className="w-full max-w-md space-y-5">
+      {/* Sign-in Form */}
+      <section className="flex flex-1 items-start justify-center bg-slate-50 px-4 py-6 sm:p-6 lg:col-span-6 lg:items-center lg:p-12">
+        <div className="w-full max-w-md space-y-4 sm:space-y-5">
           <Card className="shadow-elevated">
-            <CardHeader>
-              <CardTitle className="text-2xl">Sign in to Portal</CardTitle>
-              <CardDescription>
+            <CardHeader className="p-5 sm:p-6">
+              <CardTitle className="text-xl sm:text-2xl">Sign in to Portal</CardTitle>
+              <CardDescription className="text-xs sm:text-sm">
                 Enter your corporate email and password to access your workspace.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-5 pt-0 sm:p-6 sm:pt-0">
               <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate autoComplete="off">
                 {error && (
                   <div
@@ -117,7 +117,7 @@ export function LoginPage() {
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="Enter your email"
                       required
-                      className="h-10 w-full rounded-lg border border-input bg-white pl-9 pr-3 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                      className="h-11 w-full rounded-lg border border-input bg-white pl-9 pr-3 text-base outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 sm:h-10 sm:text-sm"
                     />
                   </div>
                 </div>
@@ -137,13 +137,13 @@ export function LoginPage() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       required
-                      className="h-10 w-full rounded-lg border border-input bg-white pl-9 pr-10 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                      className="h-11 w-full rounded-lg border border-input bg-white pl-9 pr-10 text-base outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 sm:h-10 sm:text-sm"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-2.5 rounded p-0.5 text-slate-400 transition hover:text-navy-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40"
+                      className="absolute right-2.5 top-3 rounded p-0.5 text-slate-400 transition hover:text-navy-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 sm:top-2.5"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -170,17 +170,17 @@ export function LoginPage() {
           </Card>
 
           <Card className="border-dashed border-slate-300 bg-white/80">
-            <CardHeader className="pb-3">
+            <CardHeader className="p-4 pb-2 sm:p-6 sm:pb-3">
               <CardTitle className="text-sm text-slate-700">Demo Accounts</CardTitle>
               <CardDescription className="text-xs">
                 Click a role to populate credentials for the live competition walkthrough.
               </CardDescription>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <CardContent className="grid grid-cols-1 gap-2 p-4 pt-0 sm:grid-cols-2 sm:p-6 sm:pt-0">
               <button
                 type="button"
                 onClick={() => fillDemo('admin@techtitans.demo', 'Admin@123')}
-                className="rounded-lg border border-border bg-slate-50 px-3 py-2 text-left text-xs transition hover:border-blue-400 hover:bg-blue-50/50"
+                className="rounded-lg border border-border bg-slate-50 px-3 py-2.5 text-left text-xs transition hover:border-blue-400 hover:bg-blue-50/50 sm:py-2"
               >
                 <p className="font-semibold text-navy-900">Admin / Trainer</p>
                 <p className="truncate text-muted-foreground">admin@techtitans.demo</p>
@@ -188,7 +188,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => fillDemo('arjun@techtitans.demo', 'Associate@123')}
-                className="rounded-lg border border-border bg-slate-50 px-3 py-2 text-left text-xs transition hover:border-teal-400 hover:bg-teal-50/50"
+                className="rounded-lg border border-border bg-slate-50 px-3 py-2.5 text-left text-xs transition hover:border-teal-400 hover:bg-teal-50/50 sm:py-2"
               >
                 <p className="font-semibold text-navy-900">Associate (Arjun)</p>
                 <p className="truncate text-muted-foreground">arjun@techtitans.demo</p>
