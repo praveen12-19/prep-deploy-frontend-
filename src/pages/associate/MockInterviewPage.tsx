@@ -6,24 +6,46 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { InterviewSession } from '@/types/portal';
 
 export function MockInterviewPage() {
   const { showToast } = useToast();
-  const [session, setSession] = useState<InterviewSession | null>(null);
+  const [session, setSession] = useState<InterviewSession | null>(
+    () => dataCache.get<InterviewSession | null>(CACHE_KEYS.ASSOCIATE_INTERVIEW) ?? null,
+  );
   const [answer, setAnswer] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(
+    () => dataCache.get<InterviewSession | null>(CACHE_KEYS.ASSOCIATE_INTERVIEW) === undefined,
+  );
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const hasCache = dataCache.get<InterviewSession | null>(CACHE_KEYS.ASSOCIATE_INTERVIEW) !== undefined;
     associateApi
       .getLatestInterview()
-      .then(setSession)
-      .catch((err) => setError(normalizeApiError(err).message))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        dataCache.set(CACHE_KEYS.ASSOCIATE_INTERVIEW, res);
+        if (active) setSession(res);
+      })
+      .catch((err) => {
+        if (active && !hasCache) setError(normalizeApiError(err).message);
+      })
+      .finally(() => {
+        if (active && !hasCache) setLoading(false);
+      });
+    const unsub = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_INTERVIEW, () => {
+      const updated = dataCache.get<InterviewSession | null>(CACHE_KEYS.ASSOCIATE_INTERVIEW);
+      if (updated !== undefined && active) setSession(updated);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleStart = async (useOfflineFallback = false) => {
@@ -31,6 +53,7 @@ export function MockInterviewPage() {
     setError(null);
     try {
       const s = await associateApi.startInterview(useOfflineFallback);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_INTERVIEW, s);
       setSession(s);
       setAnswer('');
       showToast('Mock interview started.', 'success');
@@ -49,10 +72,18 @@ export function MockInterviewPage() {
     try {
       const offline = session.source === 'OFFLINE_PRACTICE';
       const updated = await associateApi.replyInterview(session.id, answer.trim(), offline);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_INTERVIEW, updated);
       setSession(updated);
       setAnswer('');
       if (updated.status === 'COMPLETED') {
         showToast('Interview evaluated and handed off to Quick Learn & Assessment agents!', 'success');
+        void Promise.all([
+          associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+          associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+          associateApi.getReadinessHistory().then((h) => dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, h)),
+          agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+          reportsApi.getMyReport().then((r) => dataCache.set(CACHE_KEYS.report('me'), r)),
+        ]).catch(() => undefined);
       }
     } catch (err) {
       setError(normalizeApiError(err).message);

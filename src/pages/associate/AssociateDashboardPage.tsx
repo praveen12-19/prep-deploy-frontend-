@@ -1,34 +1,79 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, CheckCircle2, Circle, Clock, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, Circle, Clock, Sparkles } from 'lucide-react';
 import { PortalLayout } from '@/layouts/PortalLayout';
 import { ReadinessStatusBadge, SourceBadge } from '@/components/common/PortalBadges';
 import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { associateApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AssociateDashboardData } from '@/types/portal';
 
 export function AssociateDashboardPage() {
-  const [data, setData] = useState<AssociateDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AssociateDashboardData | null>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) ?? null,
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) === undefined,
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    let active = true;
+    const hasCache = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) !== undefined;
+    if (!hasCache) setLoading(true);
     associateApi
       .getDashboard()
-      .then(setData)
-      .catch((err) => setError(normalizeApiError(err).message))
-      .finally(() => setLoading(false));
+      .then((fresh) => {
+        dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, fresh);
+        if (active) {
+          setData(fresh);
+          setError(null);
+        }
+        // Only warm associate caches when a client account is assigned (otherwise backend returns 400)
+        if (fresh.assignedAccount) {
+          if (dataCache.get(CACHE_KEYS.ASSOCIATE_LEARNING) === undefined) {
+            associateApi
+              .listLearning()
+              .then((res) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, res))
+              .catch(() => undefined);
+          }
+          if (dataCache.get(CACHE_KEYS.ASSOCIATE_READINESS) === undefined) {
+            associateApi
+              .getReadinessHistory()
+              .then((res) => dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, res))
+              .catch(() => undefined);
+          }
+        }
+      })
+      .catch((err) => {
+        if (active && !hasCache) setError(normalizeApiError(err).message);
+      })
+      .finally(() => {
+        if (active && !hasCache) setLoading(false);
+      });
+
+    const unsub = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      const updated = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+      if (updated !== undefined && active) setData(updated);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   return (
     <PortalLayout
       title="Associate Dashboard"
-      subtitle="Personalized preparation journey for your assigned client account"
-      actions={data ? <SourceBadge source={data.aiMode} /> : undefined}
+      subtitle={
+        data?.assignedAccount
+          ? 'Personalized preparation journey for your assigned client account'
+          : 'Project assignment status'
+      }
+      actions={data?.assignedAccount ? <SourceBadge source={data.aiMode} /> : undefined}
     >
       {loading && <LoadingIndicator label="Loading your preparation workspace..." />}
       {error && (
@@ -37,7 +82,34 @@ export function AssociateDashboardPage() {
         </div>
       )}
 
-      {!loading && data && (
+      {!loading && data && !data.assignedAccount && (
+        <div className="space-y-6" data-testid="unassigned-associate-view">
+          <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-6 text-white shadow-elevated sm:p-7">
+            <p className="text-xs font-semibold uppercase tracking-widest text-teal-200">
+              Welcome{data.employeeId ? ` · ${data.employeeId}` : ''}
+            </p>
+            <h2 className="mt-1 text-2xl font-bold sm:text-3xl">{data.employeeName}</h2>
+            <p className="mt-2 text-sm text-slate-200">
+              You are not assigned to any project yet.
+            </p>
+          </section>
+
+          <Card className="border-dashed border-slate-300">
+            <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-navy-900">
+                <Briefcase className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <h3 className="text-lg font-semibold text-navy-900">No Project Assigned Yet</h3>
+              <p className="mt-2 max-w-md text-sm text-muted-foreground">
+                Please wait for your Admin to assign a client account. Your preparation modules
+                will appear here automatically once a project is assigned.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {!loading && data && data.assignedAccount && (
         <div className="space-y-6">
           <section className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-6 text-white shadow-elevated sm:p-7">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">

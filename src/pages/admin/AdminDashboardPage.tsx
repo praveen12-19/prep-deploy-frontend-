@@ -8,30 +8,50 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { adminApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AdminDashboardData } from '@/types/portal';
 
 const BAR_COLORS = ['#0D9488', '#D97706', '#2563EB', '#64748B'];
 
 export function AdminDashboardPage() {
-  const [data, setData] = useState<AdminDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AdminDashboardData | null>(
+    () => dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD) ?? null,
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD),
+  );
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      setData(await adminApi.getDashboard());
+      const fresh = await adminApi.getDashboard();
+      dataCache.set(CACHE_KEYS.ADMIN_DASHBOARD, fresh);
+      setData(fresh);
     } catch (err) {
-      setError(normalizeApiError(err).message);
+      if (!silent) setError(normalizeApiError(err).message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    const cached = dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD);
+    void load(Boolean(cached));
+    // Warm Client Accounts and Associates caches in the background for instant tab switching
+    if (!dataCache.get(CACHE_KEYS.ADMIN_ACCOUNTS)) {
+      adminApi.listAccounts().then((res) => dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, res)).catch(() => undefined);
+    }
+    if (!dataCache.get(CACHE_KEYS.ADMIN_ASSOCIATES)) {
+      adminApi.listAssociates().then((res) => dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, res)).catch(() => undefined);
+    }
+    const unsub = dataCache.subscribe(CACHE_KEYS.ADMIN_DASHBOARD, () => {
+      const updated = dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD);
+      if (updated) setData(updated);
+    });
+    return unsub;
   }, []);
 
   return (

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Award,
@@ -13,12 +13,16 @@ import {
   MessageSquareText,
   Presentation,
   Target,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { useAuth } from '@/contexts/AuthContext';
+import { associateApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { cn } from '@/lib/utils';
+import type { AssociateDashboardData } from '@/types/portal';
 
 interface NavItem {
   to: string;
@@ -43,7 +47,6 @@ const ASSOCIATE_NAV: NavItem[] = [
   { to: '/associate/assessment', label: 'Assessment', icon: ClipboardCheck },
   { to: '/associate/presentation', label: 'Presentation', icon: Presentation },
   { to: '/associate/readiness', label: 'My Readiness', icon: Award },
-  { to: '/associate/agent-activity', label: 'Agent Activity', icon: Activity },
 ];
 
 interface PortalLayoutProps {
@@ -56,9 +59,53 @@ interface PortalLayoutProps {
 export function PortalLayout({ title, subtitle, actions, children }: PortalLayoutProps) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [assocDash, setAssocDash] = useState<AssociateDashboardData | undefined>(
+    () =>
+      user?.role === 'ASSOCIATE'
+        ? dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD)
+        : undefined,
+  );
 
-  const items = user?.role === 'ADMIN' ? ADMIN_NAV : ASSOCIATE_NAV;
+  useEffect(() => {
+    if (user?.role !== 'ASSOCIATE') {
+      setAssocDash(undefined);
+      return;
+    }
+    const cached = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+    setAssocDash(cached);
+    if (cached === undefined && location.pathname !== '/associate') {
+      associateApi
+        .getDashboard()
+        .then((fresh) => {
+          dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, fresh);
+          setAssocDash(fresh);
+        })
+        .catch(() => undefined);
+    }
+    return dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      setAssocDash(dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD));
+    });
+  }, [user?.role, location.pathname]);
+
+  useEffect(() => {
+    if (
+      user?.role === 'ASSOCIATE' &&
+      assocDash !== undefined &&
+      !assocDash.assignedAccount &&
+      location.pathname !== '/associate'
+    ) {
+      navigate('/associate', { replace: true });
+    }
+  }, [user?.role, assocDash, location.pathname, navigate]);
+
+  const items =
+    user?.role === 'ADMIN'
+      ? ADMIN_NAV
+      : assocDash?.assignedAccount
+        ? ASSOCIATE_NAV
+        : ASSOCIATE_NAV.filter((item) => item.to === '/associate');
 
   const handleLogout = async () => {
     await logout();
@@ -72,7 +119,6 @@ export function PortalLayout({ title, subtitle, actions, children }: PortalLayou
           <BrandMark className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold tracking-tight text-white">Prep &amp; Deploy</p>
-            <p className="truncate text-[11px] text-teal-200">Prepare Smarter. Deploy Confidently.</p>
           </div>
         </div>
         <button
@@ -111,12 +157,9 @@ export function PortalLayout({ title, subtitle, actions, children }: PortalLayou
       </nav>
 
       <div className="border-t border-navy-800 p-4">
-        <div className="mb-3 rounded-lg bg-navy-800/80 px-3 py-2.5">
-          <p className="truncate text-sm font-semibold text-white">{user?.fullName}</p>
-          <p className="truncate text-xs text-slate-300">
-            {user?.role === 'ADMIN' ? 'Admin / Trainer' : 'Associate'}
-            {user?.employeeId ? ` · ${user.employeeId}` : ''}
-          </p>
+        <div className="mb-3 flex flex-col items-center gap-1.5 rounded-lg bg-navy-800/80 px-3 py-3 text-center">
+          <UserCircle2 className="h-8 w-8 text-teal-300" aria-hidden="true" />
+          <p className="w-full truncate text-sm font-semibold text-white">{user?.fullName}</p>
         </div>
         <button
           type="button"

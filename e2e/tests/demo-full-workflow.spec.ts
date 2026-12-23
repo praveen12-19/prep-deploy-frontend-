@@ -96,7 +96,7 @@ test.describe.serial('Prep & Deploy Complete Demo Workflow (E2E)', () => {
     await page.getByRole('link', { name: 'Associates', exact: true }).click();
     const row = page.getByTestId('associate-row-TT-EMP-101');
     await expect(row).toBeVisible();
-    await row.getByLabel('Select client account for Arjun Mehta').selectOption({ label: 'ABC Banking Solutions' });
+    await row.getByLabel('Select client account for Arjun').selectOption({ label: 'ABC Banking Solutions' });
     await page.getByTestId('assign-btn-TT-EMP-101').click();
     await expect(row).toContainText('ABC Banking Solutions');
 
@@ -223,26 +223,20 @@ test.describe.serial('Prep & Deploy Complete Demo Workflow (E2E)', () => {
     await expect(page.getByTestId('start-reassessment-btn')).toBeVisible();
     await page.getByTestId('start-reassessment-btn').click();
     await expect(page.getByTestId('assessment-active-card')).toBeVisible();
-    // Answer targeted reassessment questions (wait for next question number each turn)
-    for (let step = 0; step < 6; step++) {
-      if ((await page.getByTestId('assessment-results').count()) > 0) break;
-      await expect(page.getByTestId('assessment-active-card')).toContainText(`Question ${step + 1} of`);
-      await page.getByTestId('assessment-active-card').locator('input[type="radio"]').first().check();
+    // Answer targeted reassessment questions (read exact total and use web-first assertions)
+    const activeCard = page.getByTestId('assessment-active-card');
+    const cardText = await activeCard.innerText();
+    const totalMatch = cardText.match(/Question\s+\d+\s+of\s+(\d+)/);
+    const totalReassess = totalMatch ? Number(totalMatch[1]) : 4;
+    for (let step = 0; step < totalReassess; step++) {
+      await expect(activeCard).toContainText(`Question ${step + 1} of ${totalReassess}`);
+      await activeCard.locator('input[type="radio"]').first().check();
       await page.getByTestId('next-question-btn').click();
-      await page.waitForTimeout(200);
     }
     await expect(page.getByTestId('assessment-results')).toBeVisible();
 
-    // 8. Verify Live Agent Activity Monitor records real handoffs
-    await page.getByRole('link', { name: 'Agent Activity', exact: true }).click();
-    await expect(page.getByTestId('agent-activity-list')).toBeVisible();
-    await expect(page.getByText('Quick Learn Agent').first()).toBeVisible();
-    await expect(page.getByText('Readiness Agent').first()).toBeVisible();
-    if (capture()) {
-      await page.screenshot({ path: path.join(screenshotsDir, 'demo-11-agent-activity.png'), fullPage: true });
-    }
-
-    // 9. Verify Associate Readiness Report with charts
+    // 8. Verify Associate navigation hides Agent Activity & report renders charts
+    await expect(page.getByRole('link', { name: 'Agent Activity', exact: true })).toHaveCount(0);
     await page.goto('/associate/reports');
     await expect(page.getByTestId('readiness-report')).toBeVisible();
     if (capture()) {
@@ -254,11 +248,19 @@ test.describe.serial('Prep & Deploy Complete Demo Workflow (E2E)', () => {
     expect(diagnostics.failedRequests).toEqual([]);
   });
 
-  test('39-47: Admin views associate report, responsive layout, and data isolation', async ({
+  test('39-47: Admin monitors Agent Activity, views associate report, responsive layout, and unassigned isolation', async ({
     page,
     diagnostics,
   }) => {
     await loginAs(page, 'admin@techtitans.demo', 'Admin@123');
+    await page.getByRole('link', { name: 'Agent Activity', exact: true }).click();
+    await expect(page.getByTestId('agent-activity-list')).toBeVisible();
+    await expect(page.getByText('Quick Learn Agent').first()).toBeVisible();
+    await expect(page.getByText('Readiness Agent').first()).toBeVisible();
+    if (capture()) {
+      await page.screenshot({ path: path.join(screenshotsDir, 'demo-11-agent-activity.png'), fullPage: true });
+    }
+
     await page.getByRole('link', { name: 'Readiness Reports', exact: true }).click();
     await expect(page.getByTestId('readiness-report')).toBeVisible();
 
@@ -271,13 +273,16 @@ test.describe.serial('Prep & Deploy Complete Demo Workflow (E2E)', () => {
     );
     expect(overflow).toBe(false);
 
-    // Data isolation check: Ananya (TT-EMP-102) has Not Evaluated and sees NO Arjun events
+    // Unassigned isolation check: Ananya (TT-EMP-102) sees Dashboard only + unassigned message
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByTestId('logout-btn').click();
     await loginAs(page, 'ananya@techtitans.demo', 'Associate@123');
-    await expect(page.getByTestId('assoc-readiness-score')).toContainText('Not Evaluated');
-    await page.getByRole('link', { name: 'Agent Activity', exact: true }).click();
-    await expect(page.getByText('No agent activities recorded yet')).toBeVisible();
+    await expect(page.getByTestId('unassigned-associate-view')).toBeVisible();
+    await expect(page.getByText('No Project Assigned Yet')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Skill Analysis', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Agent Activity', exact: true })).toHaveCount(0);
+    await page.goto('/associate/skill-analysis');
+    await expect(page).toHaveURL(/\/associate$/);
 
     expect(diagnostics.consoleErrors).toEqual([]);
     expect(diagnostics.pageErrors).toEqual([]);

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { authApi } from '@/services/portalApi';
-import { TOKEN_STORAGE_KEY } from '@/services/apiClient';
+import { AUTH_UNAUTHORIZED_EVENT, TOKEN_STORAGE_KEY } from '@/services/apiClient';
+import { dataCache } from '@/lib/dataCache';
 import type { User } from '@/types/portal';
 
 interface AuthContextValue {
@@ -17,6 +18,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      dataCache.clear();
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, []);
 
   useEffect(() => {
     const existingToken = localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -56,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Clear local session regardless of network response
     }
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    dataCache.clear();
     setToken(null);
     setUser(null);
   }, []);

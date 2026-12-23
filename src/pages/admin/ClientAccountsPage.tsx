@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
 import { adminApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
-import type { ClientAccount, DifficultyLevel } from '@/types/portal';
+import type { AdminDashboardData, ClientAccount, DifficultyLevel } from '@/types/portal';
 
 interface TechnologyFormItem {
   name: string;
@@ -24,8 +25,12 @@ const EMPTY_TECHS: TechnologyFormItem[] = [
 
 export function ClientAccountsPage() {
   const { showToast } = useToast();
-  const [accounts, setAccounts] = useState<ClientAccount[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [accounts, setAccounts] = useState<ClientAccount[]>(
+    () => dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS) ?? [],
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS),
+  );
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
 
@@ -37,19 +42,27 @@ export function ClientAccountsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const loadAccounts = async () => {
-    setLoading(true);
+  const loadAccounts = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      setAccounts(await adminApi.listAccounts());
+      const fresh = await adminApi.listAccounts();
+      dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, fresh);
+      setAccounts(fresh);
     } catch (err) {
-      showToast(normalizeApiError(err).message, 'error');
+      if (!silent) showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadAccounts();
+    const hasCache = Boolean(dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS));
+    void loadAccounts(hasCache);
+    const unsub = dataCache.subscribe(CACHE_KEYS.ADMIN_ACCOUNTS, () => {
+      const updated = dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS);
+      if (updated) setAccounts(updated);
+    });
+    return unsub;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -132,14 +145,31 @@ export function ClientAccountsPage() {
         })),
       };
       if (editingId) {
-        await adminApi.updateAccount(editingId, payload);
+        const updated = await adminApi.updateAccount(editingId, payload);
+        const nextList = accounts.map((a) => (a.id === updated.id ? updated : a));
+        dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, nextList);
+        setAccounts(nextList);
         showToast('Client account updated successfully.', 'success');
       } else {
-        await adminApi.createAccount(payload);
+        const created = await adminApi.createAccount(payload);
+        const nextList = [...accounts, created].sort((a, b) => a.name.localeCompare(b.name));
+        dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, nextList);
+        setAccounts(nextList);
+        const dash = dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD);
+        if (dash) {
+          dataCache.set(CACHE_KEYS.ADMIN_DASHBOARD, {
+            ...dash,
+            totalClientAccounts: nextList.length,
+          });
+        }
         showToast('Client account created successfully.', 'success');
       }
       setShowForm(false);
-      await loadAccounts();
+      // Sync Admin Dashboard and Associates silently in the background
+      void Promise.all([
+        adminApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ADMIN_DASHBOARD, d)),
+        adminApi.listAssociates().then((list) => dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, list)),
+      ]).catch(() => undefined);
     } catch (err) {
       setFormError(normalizeApiError(err).message);
     } finally {

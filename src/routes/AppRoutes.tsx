@@ -1,6 +1,10 @@
+import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { associateApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { LoadingIndicator } from '@/components/common/LoadingIndicator';
+import type { AssociateDashboardData, Role } from '@/types/portal';
 import { LoginPage } from '@/pages/LoginPage';
 import { SystemStatusPage } from '@/pages/SystemStatusPage';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
@@ -15,8 +19,6 @@ import { PresentationPage } from '@/pages/associate/PresentationPage';
 import { ReadinessPage } from '@/pages/associate/ReadinessPage';
 import { AgentActivityPage } from '@/pages/shared/AgentActivityPage';
 import { ReadinessReportPage } from '@/pages/shared/ReadinessReportPage';
-import type { Role } from '@/types/portal';
-import type { ReactElement } from 'react';
 
 function ProtectedRoute({ allowedRole, children }: { allowedRole: Role; children: ReactElement }) {
   const { user, isLoading } = useAuth();
@@ -32,6 +34,51 @@ function ProtectedRoute({ allowedRole, children }: { allowedRole: Role; children
   }
   if (user.role !== allowedRole) {
     return <Navigate to={user.role === 'ADMIN' ? '/admin' : '/associate'} replace />;
+  }
+  return children;
+}
+
+function AssignedAssociateRoute({ children }: { children: ReactElement }) {
+  const [dash, setDash] = useState<AssociateDashboardData | undefined>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD),
+  );
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const cached = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+    if (cached !== undefined) {
+      setDash(cached);
+      return;
+    }
+    let active = true;
+    associateApi
+      .getDashboard()
+      .then((fresh) => {
+        dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, fresh);
+        if (active) setDash(fresh);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    const unsub = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      const updated = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+      if (updated !== undefined && active) setDash(updated);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  if (failed || (dash !== undefined && !dash.assignedAccount)) {
+    return <Navigate to="/associate" replace />;
+  }
+  if (dash === undefined) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <LoadingIndicator label="Checking project assignment..." />
+      </div>
+    );
   }
   return children;
 }
@@ -68,14 +115,13 @@ export function AppRoutes() {
 
       {/* Associate Routes */}
       <Route path="/associate" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssociateDashboardPage /></ProtectedRoute>} />
-      <Route path="/associate/skill-analysis" element={<ProtectedRoute allowedRole="ASSOCIATE"><SkillAnalysisPage /></ProtectedRoute>} />
-      <Route path="/associate/quick-learn" element={<ProtectedRoute allowedRole="ASSOCIATE"><QuickLearnPage /></ProtectedRoute>} />
-      <Route path="/associate/mock-interview" element={<ProtectedRoute allowedRole="ASSOCIATE"><MockInterviewPage /></ProtectedRoute>} />
-      <Route path="/associate/assessment" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssessmentPage /></ProtectedRoute>} />
-      <Route path="/associate/presentation" element={<ProtectedRoute allowedRole="ASSOCIATE"><PresentationPage /></ProtectedRoute>} />
-      <Route path="/associate/readiness" element={<ProtectedRoute allowedRole="ASSOCIATE"><ReadinessPage /></ProtectedRoute>} />
-      <Route path="/associate/reports" element={<ProtectedRoute allowedRole="ASSOCIATE"><ReadinessReportPage /></ProtectedRoute>} />
-      <Route path="/associate/agent-activity" element={<ProtectedRoute allowedRole="ASSOCIATE"><AgentActivityPage /></ProtectedRoute>} />
+      <Route path="/associate/skill-analysis" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><SkillAnalysisPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/quick-learn" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><QuickLearnPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/mock-interview" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><MockInterviewPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/assessment" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><AssessmentPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/presentation" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><PresentationPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/readiness" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><ReadinessPage /></AssignedAssociateRoute></ProtectedRoute>} />
+      <Route path="/associate/reports" element={<ProtectedRoute allowedRole="ASSOCIATE"><AssignedAssociateRoute><ReadinessReportPage /></AssignedAssociateRoute></ProtectedRoute>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

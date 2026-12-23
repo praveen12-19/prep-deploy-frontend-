@@ -68,6 +68,10 @@ export const adminApi = {
     });
     return data;
   },
+  unassignAssociate: async (associateId: number): Promise<AssociateSummary> => {
+    const { data } = await apiClient.delete<AssociateSummary>(`/admin/assignments/${associateId}`);
+    return data;
+  },
 };
 
 export const associateApi = {

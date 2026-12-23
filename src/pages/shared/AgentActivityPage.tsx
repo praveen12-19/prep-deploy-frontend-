@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Bot, RefreshCw } from 'lucide-react';
 import { PortalLayout } from '@/layouts/PortalLayout';
 import { AgentStatusBadge } from '@/components/common/PortalBadges';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { adminApi, agentActivityApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AgentActivityItem, AssociateSummary } from '@/types/portal';
 
@@ -25,41 +26,77 @@ function formatTime(iso: string): string {
 export function AgentActivityPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
-  const [events, setEvents] = useState<AgentActivityItem[]>([]);
-  const [associates, setAssociates] = useState<AssociateSummary[]>([]);
   const [selectedAssociateId, setSelectedAssociateId] = useState<string>('');
-  const [loading, setLoading] = useState(true);
+  const activeAssociateIdRef = useRef<string>(selectedAssociateId);
+  activeAssociateIdRef.current = selectedAssociateId;
+  const activityKey = CACHE_KEYS.agentActivity(selectedAssociateId);
+  const [events, setEvents] = useState<AgentActivityItem[]>(
+    () => dataCache.get<AgentActivityItem[]>(CACHE_KEYS.agentActivity('')) ?? [],
+  );
+  const [associates, setAssociates] = useState<AssociateSummary[]>(
+    () => dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES) ?? [],
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => dataCache.get<AgentActivityItem[]>(CACHE_KEYS.agentActivity('')) === undefined,
+  );
   const [error, setError] = useState<string | null>(null);
   const [polling, setPolling] = useState(true);
 
-  const loadEvents = async (silent = false) => {
+  const loadEvents = async (silent = false, targetId = selectedAssociateId) => {
     if (!silent) setLoading(true);
     setError(null);
+    const key = CACHE_KEYS.agentActivity(targetId);
     try {
-      const filterId = selectedAssociateId ? Number(selectedAssociateId) : undefined;
-      setEvents(await agentActivityApi.list(filterId));
+      const filterId = targetId ? Number(targetId) : undefined;
+      const fresh = await agentActivityApi.list(filterId);
+      dataCache.set(key, fresh);
+      if (targetId === activeAssociateIdRef.current) setEvents(fresh);
     } catch (err) {
-      if (!silent) setError(normalizeApiError(err).message);
+      if (!silent && targetId === activeAssociateIdRef.current) setError(normalizeApiError(err).message);
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && targetId === activeAssociateIdRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (isAdmin) {
-      adminApi.listAssociates().then(setAssociates).catch(() => undefined);
-    }
+    if (!isAdmin) return;
+    adminApi
+      .listAssociates()
+      .then((list) => {
+        dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, list);
+        setAssociates(list);
+      })
+      .catch(() => undefined);
+    return dataCache.subscribe(CACHE_KEYS.ADMIN_ASSOCIATES, () => {
+      const updated = dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES);
+      if (updated !== undefined) setAssociates(updated);
+    });
   }, [isAdmin]);
 
   useEffect(() => {
-    void loadEvents(false);
+    const cached = dataCache.get<AgentActivityItem[]>(activityKey);
+    if (cached !== undefined) {
+      setEvents(cached);
+      setLoading(false);
+      void loadEvents(true, selectedAssociateId);
+    } else {
+      setEvents([]);
+      void loadEvents(false, selectedAssociateId);
+    }
+    return dataCache.subscribe(activityKey, () => {
+      const updated = dataCache.get<AgentActivityItem[]>(activityKey);
+      if (updated !== undefined) {
+        setEvents(updated);
+        setLoading(false);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAssociateId]);
+  }, [selectedAssociateId, activityKey]);
 
   useEffect(() => {
     if (!polling) return;
     const id = window.setInterval(() => {
-      void loadEvents(true);
+      void loadEvents(true, selectedAssociateId);
     }, 3000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,7 +115,7 @@ export function AgentActivityPage() {
           >
             {polling ? 'Live Polling: ON' : 'Live Polling: PAUSED'}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => void loadEvents(false)}>
+          <Button variant="outline" size="sm" onClick={() => void loadEvents(events.length > 0)}>
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </Button>

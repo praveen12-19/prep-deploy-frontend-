@@ -8,24 +8,46 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { DiagnosticAttempt } from '@/types/portal';
 
 export function SkillAnalysisPage() {
   const { showToast } = useToast();
-  const [attempt, setAttempt] = useState<DiagnosticAttempt | null>(null);
+  const [attempt, setAttempt] = useState<DiagnosticAttempt | null>(
+    () => dataCache.get<DiagnosticAttempt | null>(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC) ?? null,
+  );
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(
+    () => dataCache.get<DiagnosticAttempt | null>(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC) === undefined,
+  );
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const hasCache = dataCache.get<DiagnosticAttempt | null>(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC) !== undefined;
     associateApi
       .getLatestDiagnostic()
-      .then((res) => setAttempt(res))
-      .catch((err) => setError(normalizeApiError(err).message))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        dataCache.set(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC, res);
+        if (active) setAttempt(res);
+      })
+      .catch((err) => {
+        if (active && !hasCache) setError(normalizeApiError(err).message);
+      })
+      .finally(() => {
+        if (active && !hasCache) setLoading(false);
+      });
+    const unsub = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC, () => {
+      const updated = dataCache.get<DiagnosticAttempt | null>(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC);
+      if (updated !== undefined && active) setAttempt(updated);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleStart = async (useOfflineFallback = false) => {
@@ -33,6 +55,7 @@ export function SkillAnalysisPage() {
     setError(null);
     try {
       const started = await associateApi.startDiagnostic(useOfflineFallback);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC, started);
       setAttempt(started);
       setAnswers({});
       showToast('Diagnostic assessment ready.', 'success');
@@ -53,8 +76,16 @@ export function SkillAnalysisPage() {
     setError(null);
     try {
       const evaluated = await associateApi.submitDiagnostic(attempt.id, answers);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_DIAGNOSTIC, evaluated);
       setAttempt(evaluated);
       showToast('Skill gaps analyzed and handed off to Quick Learn Agent!', 'success');
+      // Refresh downstream views silently so switching tabs reflects handoff immediately
+      void Promise.all([
+        associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+        associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+        agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+        reportsApi.getMyReport().then((r) => dataCache.set(CACHE_KEYS.report('me'), r)),
+      ]).catch(() => undefined);
     } catch (err) {
       setError(normalizeApiError(err).message);
     } finally {

@@ -19,6 +19,7 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { adminApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AssociateSummary, ReadinessReport } from '@/types/portal';
 
@@ -27,39 +28,87 @@ export function ReadinessReportPage() {
   const { associateId } = useParams();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'ADMIN';
+  const reportKey = isAdmin ? (associateId ? CACHE_KEYS.report(associateId) : null) : CACHE_KEYS.report('me');
 
-  const [associates, setAssociates] = useState<AssociateSummary[]>([]);
-  const [report, setReport] = useState<ReadinessReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [associates, setAssociates] = useState<AssociateSummary[]>(
+    () => (isAdmin ? dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES) ?? [] : []),
+  );
+  const [report, setReport] = useState<ReadinessReport | null>(
+    () => (reportKey ? dataCache.get<ReadinessReport | null>(reportKey) ?? null : null),
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => Boolean(reportKey) && dataCache.get<ReadinessReport | null>(reportKey!) === undefined,
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
+    const cached = dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES);
+    if (cached && cached.length > 0 && !associateId) {
+      navigate(`/admin/reports/${cached[0].id}`, { replace: true });
+    }
     adminApi
       .listAssociates()
       .then((list) => {
+        dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, list);
         setAssociates(list);
         if (!associateId && list.length > 0) {
           navigate(`/admin/reports/${list[0].id}`, { replace: true });
         }
       })
       .catch(() => undefined);
+    return dataCache.subscribe(CACHE_KEYS.ADMIN_ASSOCIATES, () => {
+      const updated = dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES);
+      if (updated !== undefined) setAssociates(updated);
+    });
   }, [isAdmin, associateId, navigate]);
 
   useEffect(() => {
-    setLoading(true);
+    if (!reportKey) {
+      setReport(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let active = true;
+    const cached = dataCache.get<ReadinessReport | null>(reportKey);
+    const hasCache = cached !== undefined;
+    if (hasCache) {
+      setReport(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
+
     const req = isAdmin
-      ? associateId
-        ? reportsApi.getAssociateReport(Number(associateId))
-        : Promise.resolve(null)
+      ? reportsApi.getAssociateReport(Number(associateId))
       : reportsApi.getMyReport();
 
     req
-      .then((data) => setReport(data))
-      .catch((err) => setError(normalizeApiError(err).message))
-      .finally(() => setLoading(false));
-  }, [isAdmin, associateId]);
+      .then((data) => {
+        dataCache.set(reportKey, data);
+        if (active) setReport(data);
+      })
+      .catch((err) => {
+        if (active && !hasCache) setError(normalizeApiError(err).message);
+      })
+      .finally(() => {
+        if (active && !hasCache) setLoading(false);
+      });
+
+    const unsub = dataCache.subscribe(reportKey, () => {
+      const updated = dataCache.get<ReadinessReport | null>(reportKey);
+      if (updated !== undefined && active) {
+        setReport(updated);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isAdmin, associateId, reportKey]);
 
   const techChartData = report?.latestReadiness
     ? Object.entries(report.latestReadiness.technologyScores).map(([tech, score]) => ({

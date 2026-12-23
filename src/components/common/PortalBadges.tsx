@@ -19,8 +19,8 @@ export function ReadinessStatusBadge({ status, escalated }: { status: string; es
 }
 
 export function SourceBadge({ source }: { source: ContentSource | string }) {
-  if (source === 'GEMINI') {
-    return <StatusBadge variant="connected" label="Live Gemini AI" />;
+  if (source === 'GEMINI' || source === 'GROQ') {
+    return null;
   }
   return <StatusBadge variant="warning" label="Offline Practice Mode" />;
 }

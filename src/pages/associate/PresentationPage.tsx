@@ -6,7 +6,8 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { PresentationEvaluation } from '@/types/portal';
 
@@ -14,19 +15,38 @@ export function PresentationPage() {
   const { showToast } = useToast();
   const [topic, setTopic] = useState('');
   const [transcript, setTranscript] = useState('');
-  const [evaluation, setEvaluation] = useState<PresentationEvaluation | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [evaluation, setEvaluation] = useState<PresentationEvaluation | null>(
+    () => dataCache.get<PresentationEvaluation | null>(CACHE_KEYS.ASSOCIATE_PRESENTATION) ?? null,
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => dataCache.get<PresentationEvaluation | null>(CACHE_KEYS.ASSOCIATE_PRESENTATION) === undefined,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const hasCache = dataCache.get<PresentationEvaluation | null>(CACHE_KEYS.ASSOCIATE_PRESENTATION) !== undefined;
     associateApi
       .getLatestPresentation()
       .then((res) => {
-        setEvaluation(res);
+        dataCache.set(CACHE_KEYS.ASSOCIATE_PRESENTATION, res);
+        if (active) setEvaluation(res);
       })
-      .catch((err) => setError(normalizeApiError(err).message))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (active && !hasCache) setError(normalizeApiError(err).message);
+      })
+      .finally(() => {
+        if (active && !hasCache) setLoading(false);
+      });
+    const unsub = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_PRESENTATION, () => {
+      const updated = dataCache.get<PresentationEvaluation | null>(CACHE_KEYS.ASSOCIATE_PRESENTATION);
+      if (updated !== undefined && active) setEvaluation(updated);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const submit = async (offline: boolean) => {
@@ -38,8 +58,16 @@ export function PresentationPage() {
     setSubmitting(true);
     try {
       const res = await associateApi.submitPresentation(topic.trim(), transcript.trim(), offline);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_PRESENTATION, res);
       setEvaluation(res);
       showToast('Transcript evaluated and handed off to Readiness Agent!', 'success');
+      void Promise.all([
+        associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+        associateApi.getReadinessHistory().then((h) => dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, h)),
+        associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+        agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+        reportsApi.getMyReport().then((r) => dataCache.set(CACHE_KEYS.report('me'), r)),
+      ]).catch(() => undefined);
     } catch (err) {
       setError(normalizeApiError(err).message);
     } finally {

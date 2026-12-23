@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Activity, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Activity, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { BrandMark } from '@/components/common/BrandMark';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,52 +44,39 @@ export function LoginPage() {
   return (
     <div className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
       {/* Left Enterprise Brand Panel */}
-      <section className="flex flex-col justify-between bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-8 text-white lg:col-span-6 lg:p-12">
-        <div className="flex items-center gap-3">
-          <BrandMark className="h-10 w-10 shrink-0" />
-          <div>
+      <section className="flex flex-col justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-8 text-white lg:col-span-6 lg:p-12">
+        <div className="mx-auto w-full max-w-lg space-y-8">
+          <div className="flex items-center gap-3">
+            <BrandMark className="h-10 w-10 shrink-0" />
             <p className="text-lg font-bold tracking-tight">Prep &amp; Deploy</p>
-            <p className="text-xs text-teal-200">Team Tech Titans · Virtusa Jatayu Stage 2</p>
           </div>
-        </div>
 
-        <div className="my-12 max-w-lg space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-500/15 px-3 py-1 text-xs font-medium text-teal-100">
-            <Sparkles className="h-3.5 w-3.5" />
-            AI-Powered Account Readiness Portal
+          <div className="space-y-4">
+            <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+              Prepare Smarter. Deploy Confidently.
+            </h1>
+            <p className="text-sm leading-relaxed text-slate-200 sm:text-base">
+              Prepare for client account requirements with skill profiling, personalized learning,
+              mock interviews, adaptive assessments, and readiness tracking.
+            </p>
           </div>
-          <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-            Prepare Smarter. Deploy Confidently.
-          </h1>
-          <p className="text-sm leading-relaxed text-slate-200 sm:text-base">
-            Enterprise platform combining account-specific skill profiling, personalized quick
-            learning, AI mock interviews, adaptive assessments, and deterministic readiness scoring
-            through collaborative agent orchestration.
-          </p>
 
-          <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-white/10 bg-white/5 p-4">
               <Activity className="mb-2 h-5 w-5 text-teal-300" />
               <p className="text-sm font-semibold">8 Specialized Agents</p>
               <p className="mt-0.5 text-xs text-slate-300">
-                Automated handoffs with live persisted execution activity.
+                Automated handoffs with live execution activity.
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/5 p-4">
               <ShieldCheck className="mb-2 h-5 w-5 text-blue-300" />
               <p className="text-sm font-semibold">Improvement Loop</p>
               <p className="mt-0.5 text-xs text-slate-300">
-                Targeted learning and reassessment with trainer escalation rules.
+                Targeted learning and reassessment with escalation.
               </p>
             </div>
           </div>
-        </div>
-
-        <div className="flex items-center justify-between text-xs text-slate-400">
-          <span>AI-Powered Prep &amp; Deploy Portal</span>
-          <Link to="/status" className="text-teal-200 underline-offset-4 hover:underline">
-            System Health Status
-          </Link>
         </div>
       </section>
 
@@ -104,7 +91,7 @@ export function LoginPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate autoComplete="off">
                 {error && (
                   <div
                     role="alert"
@@ -125,10 +112,10 @@ export function LoginPage() {
                       id="email"
                       name="email"
                       type="email"
-                      autoComplete="email"
+                      autoComplete="off"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@techtitans.demo"
+                      placeholder="Enter your email"
                       required
                       className="h-10 w-full rounded-lg border border-input bg-white pl-9 pr-3 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
                     />
@@ -145,7 +132,7 @@ export function LoginPage() {
                       id="password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
+                      autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"

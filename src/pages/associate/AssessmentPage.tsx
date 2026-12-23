@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, ClipboardCheck, Play, Sparkles, XCircle } from 'lucide-react';
 import { PortalLayout } from '@/layouts/PortalLayout';
@@ -7,44 +7,81 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AssessmentAttempt, AssociateDashboardData } from '@/types/portal';
 
 export function AssessmentPage() {
   const { showToast } = useToast();
-  const [attempt, setAttempt] = useState<AssessmentAttempt | null>(null);
-  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(null);
+  const [attempt, setAttempt] = useState<AssessmentAttempt | null>(
+    () => dataCache.get<AssessmentAttempt | null>(CACHE_KEYS.ASSOCIATE_ASSESSMENT) ?? null,
+  );
+  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) ?? null,
+  );
   const [selectedOption, setSelectedOption] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(
+    () =>
+      dataCache.get<AssessmentAttempt | null>(CACHE_KEYS.ASSOCIATE_ASSESSMENT) === undefined ||
+      dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) === undefined,
+  );
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mutationSeqRef = useRef(0);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    const seqAtStart = mutationSeqRef.current;
+    if (!silent) setLoading(true);
     try {
       const [latest, dash] = await Promise.all([
         associateApi.getLatestAssessment(),
         associateApi.getDashboard(),
       ]);
+      if (seqAtStart !== mutationSeqRef.current) {
+        return;
+      }
+      dataCache.set(CACHE_KEYS.ASSOCIATE_ASSESSMENT, latest);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, dash);
       setAttempt(latest);
       setDashboard(dash);
     } catch (err) {
-      setError(normalizeApiError(err).message);
+      if (!silent && seqAtStart === mutationSeqRef.current) {
+        setError(normalizeApiError(err).message);
+      }
     } finally {
-      setLoading(false);
+      if (!silent && seqAtStart === mutationSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    void load();
+    const hasCache =
+      dataCache.get(CACHE_KEYS.ASSOCIATE_ASSESSMENT) !== undefined &&
+      dataCache.get(CACHE_KEYS.ASSOCIATE_DASHBOARD) !== undefined;
+    void load(hasCache);
+    const unsubAttempt = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_ASSESSMENT, () => {
+      const updated = dataCache.get<AssessmentAttempt | null>(CACHE_KEYS.ASSOCIATE_ASSESSMENT);
+      if (updated !== undefined) setAttempt(updated);
+    });
+    const unsubDash = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      const updated = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+      if (updated !== undefined) setDashboard(updated);
+    });
+    return () => {
+      unsubAttempt();
+      unsubDash();
+    };
   }, []);
 
   const handleStart = async (type: 'INITIAL' | 'REASSESSMENT', offline = false) => {
+    mutationSeqRef.current += 1;
     setWorking(true);
     setError(null);
     try {
       const started = await associateApi.startAssessment(type, offline);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_ASSESSMENT, started);
       setAttempt(started);
       setSelectedOption('');
       showToast(
@@ -62,6 +99,7 @@ export function AssessmentPage() {
 
   const handleNext = async () => {
     if (!attempt || !attempt.currentQuestion || !selectedOption) return;
+    mutationSeqRef.current += 1;
     setWorking(true);
     setError(null);
     try {
@@ -70,11 +108,21 @@ export function AssessmentPage() {
         attempt.currentQuestion.id,
         selectedOption,
       );
+      dataCache.set(CACHE_KEYS.ASSOCIATE_ASSESSMENT, updated);
       setAttempt(updated);
       setSelectedOption('');
       if (updated.status === 'COMPLETED') {
         showToast('Assessment evaluated and readiness recalculated!', 'success');
-        setDashboard(await associateApi.getDashboard());
+        void Promise.all([
+          associateApi.getDashboard().then((d) => {
+            dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d);
+            setDashboard(d);
+          }),
+          associateApi.getReadinessHistory().then((h) => dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, h)),
+          associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+          agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+          reportsApi.getMyReport().then((r) => dataCache.set(CACHE_KEYS.report('me'), r)),
+        ]).catch(() => undefined);
       }
     } catch (err) {
       setError(normalizeApiError(err).message);
@@ -207,7 +255,7 @@ export function AssessmentPage() {
             <CardContent className="space-y-3">
               {attempt.currentQuestion.options.map((opt) => (
                 <label
-                  key={opt}
+                  key={`${attempt.currentQuestion!.id}-${opt}`}
                   className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition ${
                     selectedOption === opt
                       ? 'border-blue-600 bg-blue-50 text-navy-900'
@@ -218,6 +266,7 @@ export function AssessmentPage() {
                     type="radio"
                     name={attempt.currentQuestion!.id}
                     value={opt}
+                    disabled={working}
                     checked={selectedOption === opt}
                     onChange={() => setSelectedOption(opt)}
                   />

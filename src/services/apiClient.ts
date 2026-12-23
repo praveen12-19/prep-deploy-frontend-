@@ -7,7 +7,7 @@ export const TOKEN_STORAGE_KEY = 'prep_deploy_auth_token';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 35000,
+  timeout: 60000,
   headers: {
     Accept: 'application/json',
     'Content-Type': 'application/json',
@@ -22,6 +22,8 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+export const AUTH_UNAUTHORIZED_EVENT = 'prep-deploy:unauthorized';
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
@@ -29,6 +31,7 @@ apiClient.interceptors.response.use(
       const reqUrl = error.config?.url ?? '';
       if (!reqUrl.includes('/auth/login')) {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
+        window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
       }
     }
     return Promise.reject(error);

@@ -1,6 +1,6 @@
 export type Role = 'ADMIN' | 'ASSOCIATE';
 export type DifficultyLevel = 'EASY' | 'MEDIUM' | 'HARD';
-export type ContentSource = 'GEMINI' | 'OFFLINE_PRACTICE';
+export type ContentSource = 'GEMINI' | 'GROQ' | 'OFFLINE_PRACTICE';
 
 export interface User {
   id: number;

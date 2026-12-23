@@ -7,44 +7,79 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi, reportsApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AssociateDashboardData, ReadinessRecord } from '@/types/portal';
 
 export function ReadinessPage() {
   const { showToast } = useToast();
-  const [history, setHistory] = useState<ReadinessRecord[]>([]);
-  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState<ReadinessRecord[]>(
+    () => dataCache.get<ReadinessRecord[]>(CACHE_KEYS.ASSOCIATE_READINESS) ?? [],
+  );
+  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) ?? null,
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () =>
+      dataCache.get<ReadinessRecord[]>(CACHE_KEYS.ASSOCIATE_READINESS) === undefined ||
+      dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) === undefined,
+  );
   const [working, setWorking] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [h, d] = await Promise.all([
         associateApi.getReadinessHistory(),
         associateApi.getDashboard(),
       ]);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, h);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d);
       setHistory(h);
       setDashboard(d);
     } catch (err) {
-      showToast(normalizeApiError(err).message, 'error');
+      if (!silent) showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    const hasCache =
+      dataCache.get(CACHE_KEYS.ASSOCIATE_READINESS) !== undefined &&
+      dataCache.get(CACHE_KEYS.ASSOCIATE_DASHBOARD) !== undefined;
+    void load(hasCache);
+    const unsubHistory = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_READINESS, () => {
+      const updated = dataCache.get<ReadinessRecord[]>(CACHE_KEYS.ASSOCIATE_READINESS);
+      if (updated !== undefined) setHistory(updated);
+    });
+    const unsubDash = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      const updated = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+      if (updated !== undefined) setDashboard(updated);
+    });
+    return () => {
+      unsubHistory();
+      unsubDash();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleRecalculate = async () => {
     setWorking(true);
     try {
-      await associateApi.calculateReadiness(false);
+      const record = await associateApi.calculateReadiness(false);
+      const nextHistory = [...history.filter((h) => h.id !== record.id), record];
+      setHistory(nextHistory);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, nextHistory);
       showToast('Readiness score recalculated deterministically.', 'success');
-      await load();
+      void Promise.all([
+        associateApi.getReadinessHistory().then((h) => dataCache.set(CACHE_KEYS.ASSOCIATE_READINESS, h)),
+        associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+        associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+        agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+        reportsApi.getMyReport().then((r) => dataCache.set(CACHE_KEYS.report('me'), r)),
+      ]).catch(() => undefined);
     } catch (err) {
       showToast(normalizeApiError(err).message, 'error');
     } finally {

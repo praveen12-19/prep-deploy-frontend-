@@ -6,7 +6,8 @@ import { LoadingIndicator } from '@/components/common/LoadingIndicator';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
-import { associateApi } from '@/services/portalApi';
+import { agentActivityApi, associateApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
 import type { AssociateDashboardData, LearningMaterial } from '@/types/portal';
 
@@ -14,38 +15,75 @@ type ActiveTab = 'notes' | 'flashcards' | 'interview';
 
 export function QuickLearnPage() {
   const { showToast } = useToast();
-  const [materials, setMaterials] = useState<LearningMaterial[]>([]);
-  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [materials, setMaterials] = useState<LearningMaterial[]>(
+    () => dataCache.get<LearningMaterial[]>(CACHE_KEYS.ASSOCIATE_LEARNING) ?? [],
+  );
+  const [dashboard, setDashboard] = useState<AssociateDashboardData | null>(
+    () => dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) ?? null,
+  );
+  const [selectedId, setSelectedId] = useState<number | null>(
+    () => dataCache.get<LearningMaterial[]>(CACHE_KEYS.ASSOCIATE_LEARNING)?.[0]?.id ?? null,
+  );
   const [activeTab, setActiveTab] = useState<ActiveTab>('notes');
-  const [manualTech, setManualTech] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [working, setWorking] = useState(false);
+  const [manualTech, setManualTech] = useState<string>(() => {
+    const dash = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+    return dash?.weakAreas[0] ?? dash?.assignedAccount?.technologies[0]?.name ?? '';
+  });
+  const [loading, setLoading] = useState<boolean>(
+    () =>
+      dataCache.get<LearningMaterial[]>(CACHE_KEYS.ASSOCIATE_LEARNING) === undefined ||
+      dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD) === undefined,
+  );
+  const [generatingMode, setGeneratingMode] = useState<'live' | 'offline' | null>(null);
+  const [completingId, setCompletingId] = useState<number | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [mats, dash] = await Promise.all([
         associateApi.listLearning(),
         associateApi.getDashboard(),
       ]);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, mats);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, dash);
       setMaterials(mats);
       setDashboard(dash);
-      if (mats.length > 0 && !selectedId) {
-        setSelectedId(mats[0].id);
-      }
-      if (dash.assignedAccount?.technologies.length && !manualTech) {
-        setManualTech(dash.weakAreas[0] ?? dash.assignedAccount.technologies[0].name);
+      setSelectedId((prev) => prev ?? mats[0]?.id ?? null);
+      if (dash.assignedAccount?.technologies.length) {
+        setManualTech((prev) => prev || (dash.weakAreas[0] ?? dash.assignedAccount!.technologies[0].name));
       }
     } catch (err) {
-      showToast(normalizeApiError(err).message, 'error');
+      if (!silent) showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    const hasCache =
+      dataCache.get(CACHE_KEYS.ASSOCIATE_LEARNING) !== undefined &&
+      dataCache.get(CACHE_KEYS.ASSOCIATE_DASHBOARD) !== undefined;
+    void load(hasCache);
+    const unsubLearning = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_LEARNING, () => {
+      const updated = dataCache.get<LearningMaterial[]>(CACHE_KEYS.ASSOCIATE_LEARNING);
+      if (updated !== undefined) {
+        setMaterials(updated);
+        setSelectedId((prev) => prev ?? updated[0]?.id ?? null);
+      }
+    });
+    const unsubDash = dataCache.subscribe(CACHE_KEYS.ASSOCIATE_DASHBOARD, () => {
+      const updated = dataCache.get<AssociateDashboardData>(CACHE_KEYS.ASSOCIATE_DASHBOARD);
+      if (updated !== undefined) {
+        setDashboard(updated);
+        if (updated.assignedAccount?.technologies.length) {
+          setManualTech((prev) => prev || (updated.weakAreas[0] ?? updated.assignedAccount!.technologies[0].name));
+        }
+      }
+    });
+    return () => {
+      unsubLearning();
+      unsubDash();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -53,30 +91,42 @@ export function QuickLearnPage() {
 
   const handleGenerate = async (offline = false) => {
     if (!manualTech) return;
-    setWorking(true);
+    setGeneratingMode(offline ? 'offline' : 'live');
     try {
       const created = await associateApi.generateLearning(manualTech, '', false, offline);
-      showToast(`Learning material ready for ${created.technology}.`, 'success');
-      const mats = await associateApi.listLearning();
-      setMaterials(mats);
+      const nextMats = [created, ...materials.filter((m) => m.id !== created.id)];
+      setMaterials(nextMats);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, nextMats);
       setSelectedId(created.id);
+      showToast(`Learning material ready for ${created.technology}.`, 'success');
+      void Promise.all([
+        associateApi.listLearning().then((m) => dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, m)),
+        associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+        agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+      ]).catch(() => undefined);
     } catch (err) {
       showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setWorking(false);
+      setGeneratingMode(null);
     }
   };
 
   const handleMarkComplete = async (id: number) => {
-    setWorking(true);
+    setCompletingId(id);
     try {
       const updated = await associateApi.completeLearning(id);
-      setMaterials((prev) => prev.map((m) => (m.id === id ? updated : m)));
+      const nextMats = materials.map((m) => (m.id === id ? updated : m));
+      setMaterials(nextMats);
+      dataCache.set(CACHE_KEYS.ASSOCIATE_LEARNING, nextMats);
       showToast('Topic marked as completed.', 'success');
+      void Promise.all([
+        associateApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ASSOCIATE_DASHBOARD, d)),
+        agentActivityApi.list().then((ev) => dataCache.set(CACHE_KEYS.agentActivity(''), ev)),
+      ]).catch(() => undefined);
     } catch (err) {
       showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setWorking(false);
+      setCompletingId(null);
     }
   };
 
@@ -109,20 +159,20 @@ export function QuickLearnPage() {
               <Button
                 variant="accent"
                 size="sm"
-                disabled={working || !manualTech}
+                disabled={generatingMode !== null || !manualTech}
                 onClick={() => void handleGenerate(false)}
                 data-testid="generate-learning-btn"
               >
                 <Sparkles className="h-4 w-4" />
-                {working ? 'Generating...' : 'Generate Learning Material'}
+                {generatingMode === 'live' ? 'Generating...' : 'Generate Learning Material'}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                disabled={working || !manualTech}
+                disabled={generatingMode !== null || !manualTech}
                 onClick={() => void handleGenerate(true)}
               >
-                Offline Practice Module
+                {generatingMode === 'offline' ? 'Generating...' : 'Offline Practice Module'}
               </Button>
             </div>
           </CardContent>
@@ -185,12 +235,16 @@ export function QuickLearnPage() {
                     <Button
                       variant={selected.completed ? 'outline' : 'teal'}
                       size="sm"
-                      disabled={selected.completed || working}
+                      disabled={selected.completed || completingId === selected.id}
                       onClick={() => void handleMarkComplete(selected.id)}
                       data-testid="mark-learning-complete-btn"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      {selected.completed ? 'Completed' : 'Mark Topic Completed'}
+                      {selected.completed
+                        ? 'Completed'
+                        : completingId === selected.id
+                          ? 'Completing...'
+                          : 'Mark Topic Completed'}
                     </Button>
                   </div>
 

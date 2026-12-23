@@ -8,54 +8,125 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/contexts/ToastContext';
 import { adminApi } from '@/services/portalApi';
+import { CACHE_KEYS, dataCache } from '@/lib/dataCache';
 import { normalizeApiError } from '@/lib/apiError';
-import type { AssociateSummary, ClientAccount } from '@/types/portal';
+import type { AdminDashboardData, AssociateSummary, ClientAccount } from '@/types/portal';
+
+function buildDefaultSelections(assocList: AssociateSummary[]) {
+  const defaults: Record<number, number> = {};
+  for (const a of assocList) {
+    defaults[a.id] = a.assignedAccountId ?? 0;
+  }
+  return defaults;
+}
 
 export function AssociatesPage() {
   const { showToast } = useToast();
-  const [associates, setAssociates] = useState<AssociateSummary[]>([]);
-  const [accounts, setAccounts] = useState<ClientAccount[]>([]);
-  const [selectedAccount, setSelectedAccount] = useState<Record<number, number>>({});
-  const [loading, setLoading] = useState(true);
+  const [associates, setAssociates] = useState<AssociateSummary[]>(
+    () => dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES) ?? [],
+  );
+  const [accounts, setAccounts] = useState<ClientAccount[]>(
+    () => dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS) ?? [],
+  );
+  const [selectedAccount, setSelectedAccount] = useState<Record<number, number>>(() =>
+    buildDefaultSelections(
+      dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES) ?? [],
+    ),
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () =>
+      !dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES) ||
+      !dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS),
+  );
   const [assigningId, setAssigningId] = useState<number | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [assocList, accList] = await Promise.all([
         adminApi.listAssociates(),
         adminApi.listAccounts(),
       ]);
+      dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, assocList);
+      dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, accList);
       setAssociates(assocList);
       setAccounts(accList);
-      const defaults: Record<number, number> = {};
-      for (const a of assocList) {
-        defaults[a.id] = a.assignedAccountId ?? accList[0]?.id ?? 0;
-      }
-      setSelectedAccount(defaults);
+      setSelectedAccount((prev) => ({
+        ...buildDefaultSelections(assocList),
+        ...prev,
+      }));
     } catch (err) {
-      showToast(normalizeApiError(err).message, 'error');
+      if (!silent) showToast(normalizeApiError(err).message, 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void load();
+    const hasCache =
+      dataCache.get(CACHE_KEYS.ADMIN_ASSOCIATES) !== undefined &&
+      dataCache.get(CACHE_KEYS.ADMIN_ACCOUNTS) !== undefined;
+    void load(hasCache);
+    const unsubAssociates = dataCache.subscribe(CACHE_KEYS.ADMIN_ASSOCIATES, () => {
+      const updated = dataCache.get<AssociateSummary[]>(CACHE_KEYS.ADMIN_ASSOCIATES);
+      if (updated !== undefined) {
+        setAssociates(updated);
+        setSelectedAccount((prev) => ({
+          ...buildDefaultSelections(updated),
+          ...prev,
+        }));
+      }
+    });
+    const unsubAccounts = dataCache.subscribe(CACHE_KEYS.ADMIN_ACCOUNTS, () => {
+      const updated = dataCache.get<ClientAccount[]>(CACHE_KEYS.ADMIN_ACCOUNTS);
+      if (updated !== undefined) {
+        setAccounts(updated);
+      }
+    });
+    return () => {
+      unsubAssociates();
+      unsubAccounts();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleAssign = async (associateId: number) => {
-    const accountId = selectedAccount[associateId];
-    if (!accountId) {
-      showToast('Please select a client account first.', 'error');
+    const accountId = selectedAccount[associateId] ?? 0;
+    const current = associates.find((a) => a.id === associateId);
+    if (!accountId && !current?.assignedAccountId) {
+      showToast('No project selected — associate remains unassigned.', 'info');
       return;
     }
     setAssigningId(associateId);
     try {
-      await adminApi.assignAssociate(associateId, accountId);
-      showToast('Associate assigned successfully.', 'success');
-      await load();
+      const updated = accountId
+        ? await adminApi.assignAssociate(associateId, accountId)
+        : await adminApi.unassignAssociate(associateId);
+      // Update UI and shared caches immediately without waiting for another full reload
+      const nextAssociates = associates.map((a) => (a.id === updated.id ? updated : a));
+      setAssociates(nextAssociates);
+      setSelectedAccount((prev) => ({ ...prev, [associateId]: updated.assignedAccountId ?? 0 }));
+      dataCache.set(CACHE_KEYS.ADMIN_ASSOCIATES, nextAssociates);
+      const dash = dataCache.get<AdminDashboardData>(CACHE_KEYS.ADMIN_DASHBOARD);
+      if (dash) {
+        dataCache.set(CACHE_KEYS.ADMIN_DASHBOARD, {
+          ...dash,
+          associates: nextAssociates,
+        });
+      }
+      dataCache.invalidate(CACHE_KEYS.report(String(associateId)));
+      showToast(
+        accountId ? 'Associate assigned successfully.' : 'Associate unassigned successfully.',
+        'success',
+      );
+      // Refresh authoritative counts silently in background
+      void Promise.all([
+        adminApi.listAccounts().then((accs) => {
+          dataCache.set(CACHE_KEYS.ADMIN_ACCOUNTS, accs);
+          setAccounts(accs);
+        }),
+        adminApi.getDashboard().then((d) => dataCache.set(CACHE_KEYS.ADMIN_DASHBOARD, d)),
+      ]).catch(() => undefined);
     } catch (err) {
       showToast(normalizeApiError(err).message, 'error');
     } finally {
@@ -120,7 +191,7 @@ export function AssociatesPage() {
                       <div className="flex items-center gap-2">
                         <select
                           aria-label={`Select client account for ${a.fullName}`}
-                          value={selectedAccount[a.id] ?? ''}
+                          value={selectedAccount[a.id] ?? 0}
                           onChange={(e) =>
                             setSelectedAccount((prev) => ({
                               ...prev,
@@ -129,22 +200,33 @@ export function AssociatesPage() {
                           }
                           className="h-9 rounded-lg border border-input bg-white px-2.5 text-xs"
                         >
+                          <option value={0}>Unassigned</option>
                           {accounts.map((acc) => (
                             <option key={acc.id} value={acc.id}>
                               {acc.name}
                             </option>
                           ))}
                         </select>
-                        <Button
-                          size="sm"
-                          variant="teal"
-                          disabled={assigningId === a.id || accounts.length === 0}
-                          onClick={() => void handleAssign(a.id)}
-                          data-testid={`assign-btn-${a.employeeId}`}
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          {assigningId === a.id ? 'Saving...' : 'Assign'}
-                        </Button>
+                        {(() => {
+                          const isUnassignAction =
+                            (selectedAccount[a.id] ?? 0) === 0 && Boolean(a.assignedAccountId);
+                          return (
+                            <Button
+                              size="sm"
+                              variant={isUnassignAction ? 'outline' : 'teal'}
+                              disabled={assigningId === a.id}
+                              onClick={() => void handleAssign(a.id)}
+                              data-testid={`assign-btn-${a.employeeId}`}
+                            >
+                              <UserCheck className="h-3.5 w-3.5" />
+                              {assigningId === a.id
+                                ? 'Saving...'
+                                : isUnassignAction
+                                  ? 'Unassign'
+                                  : 'Assign'}
+                            </Button>
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className="py-3 text-right">
